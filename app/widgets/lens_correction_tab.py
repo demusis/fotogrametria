@@ -8,6 +8,7 @@ from PySide6.QtGui import QColor
 from .image_viewer import ImageViewer
 from app.core.image_ops import carregar_imagem
 from app.core.geom_ops import optimize_lens_distortion, distort_coords
+from app.utils.last_dir import get_last_dir, update_last_dir
 
 class LensCorrectionTab(QWidget):
     enviar_imagem = Signal(np.ndarray)
@@ -225,8 +226,9 @@ class LensCorrectionTab(QWidget):
         self.scroll_area.setStyleSheet(f"QScrollArea {{ background-color: {'#0e1117' if theme == 'dark' else '#f5f5f5'}; border: none; }}")
 
     def _load_image(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Selecionar Imagem", "", "Imagens (*.png *.jpg *.jpeg)")
+        path, _ = QFileDialog.getOpenFileName(self, "Selecionar Imagem", get_last_dir(), "Imagens (*.png *.jpg *.jpeg)")
         if path:
+            update_last_dir(path)
             self.img_array = carregar_imagem(path)
             self._reset_sliders()
             self._reset_center()
@@ -414,8 +416,10 @@ class LensCorrectionTab(QWidget):
         if self.undistorted_img is None:
             QMessageBox.warning(self, "Aviso", "Nenhuma imagem para salvar.")
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Salvar Imagem", "imagem_corrigida.png", "PNG (*.png)")
+        import os
+        path, _ = QFileDialog.getSaveFileName(self, "Salvar Imagem", os.path.join(get_last_dir(), "imagem_corrigida.png"), "PNG (*.png)")
         if path:
+            update_last_dir(path)
             if not path.lower().endswith('.png'):
                 path += '.png'
             try:

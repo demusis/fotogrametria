@@ -9,6 +9,7 @@ from PySide6.QtCore import Qt, QTimer, Signal
 
 from .image_viewer import ImageViewer
 from app.core.ffmpeg_utils import FFmpegPlayer
+from app.utils.last_dir import get_last_dir, update_last_dir
 
 class VideoPlayerTab(QWidget):
     """Aba de extração e navegação de vídeo forense via FFmpeg/FFprobe."""
@@ -184,9 +185,10 @@ class VideoPlayerTab(QWidget):
             self._display_frame(self._raw_frame)
 
     def _load_video(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Selecionar Vídeo", "", "Videos (*.mp4 *.avi *.mkv *.mov)")
+        path, _ = QFileDialog.getOpenFileName(self, "Selecionar Vídeo", get_last_dir(), "Videos (*.mp4 *.avi *.mkv *.mov)")
         if not path:
             return
+        update_last_dir(path)
             
         try:
             self.player = FFmpegPlayer(path)
@@ -282,13 +284,15 @@ class VideoPlayerTab(QWidget):
             self.lbl_mark_r.setText(f"Dir: Frm {frame_idx} (T={self.time_dir:.3f}s)")
             
     def _generate_report(self):
-        folder_path = QFileDialog.getExistingDirectory(self, "Selecionar Pasta para Análise")
+        folder_path = QFileDialog.getExistingDirectory(self, "Selecionar Pasta para Análise", get_last_dir())
         if not folder_path:
             return
+        update_last_dir(folder_path)
 
-        out_path, _ = QFileDialog.getSaveFileName(self, "Salvar Relatório Forense", "relatorio_midia_pasta.pdf", "PDF (*.pdf)")
+        out_path, _ = QFileDialog.getSaveFileName(self, "Salvar Relatório Forense", os.path.join(get_last_dir(), "relatorio_midia_pasta.pdf"), "PDF (*.pdf)")
         if not out_path:
             return
+        update_last_dir(out_path)
 
         import hashlib
         import subprocess
@@ -354,7 +358,7 @@ class VideoPlayerTab(QWidget):
                 # Tentar mediainfo ou ffprobe
                 media_text = "N/A"
                 try:
-                    mi_res = subprocess.run(["mediainfo", file_path], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5)
+                    mi_res = subprocess.run(["mediainfo", file_path], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
                     if mi_res.returncode == 0 and mi_res.stdout.strip():
                         media_text = mi_res.stdout.strip()
                     else:
@@ -363,7 +367,7 @@ class VideoPlayerTab(QWidget):
                     try:
                         mi_res = subprocess.run([
                             "ffprobe", "-v", "quiet", "-show_format", "-show_streams", file_path
-                        ], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5)
+                        ], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
                         if mi_res.stdout.strip():
                             media_text = mi_res.stdout.strip()
                     except:

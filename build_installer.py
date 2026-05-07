@@ -9,14 +9,14 @@ ROOT = Path(__file__).parent
 ICON = ROOT / "assets" / "icon.ico"
 
 def get_version():
-    """Extrai a versão do arquivo main.py."""
-    main_py = ROOT / "main.py"
-    if not main_py.exists():
+    """Extrai a versão do arquivo app/__init__.py."""
+    init_py = ROOT / "app" / "__init__.py"
+    if not init_py.exists():
         return "1.5.0"
-    with open(main_py, "r", encoding="utf-8") as f:
+    with open(init_py, "r", encoding="utf-8") as f:
         content = f.read()
         import re
-        match = re.search(r'setApplicationVersion\("([^"]+)"\)', content)
+        match = re.search(r'__version__ = "([^"]+)"', content)
         if match:
             return match.group(1)
     return "1.5.0"
@@ -107,6 +107,15 @@ Name: "{{commondesktop}}\\Fotogrametria"; Filename: "{{app}}\\Fotogrametria.exe"
 
 [Run]
 Filename: "{{app}}\\Fotogrametria.exe"; Description: "Executar Fotogrametria"; Flags: nowait postinstall skipifsilent
+
+[Code]
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+  begin
+    MsgBox('ATENÇÃO: INSTALAÇÃO CONCLUÍDA!' + #13#10 + #13#10 + 'Para que a geração de laudos em PDF funcione perfeitamente, é necessário ter o formatador de texto acadêmico (MiKTeX) instalado neste computador.' + #13#10 + #13#10 + 'Se você ainda não possui o MiKTeX, baixe e instale gratuitamente acessando: https://miktex.org/download' + #13#10 + #13#10 + 'Lembre-se de instalar mantendo as configurações padrão.', mbInformation, MB_OK);
+  end;
+end;
 """
     with open(iss_path, "w", encoding="utf-8") as f:
         f.write(iss_content)
@@ -117,6 +126,7 @@ Filename: "{{app}}\\Fotogrametria.exe"; Description: "Executar Fotogrametria"; F
     if not iscc:
         # Caminhos comuns no Windows
         common_paths = [
+            r"C:\Users\54538351172\AppData\Local\Programs\Inno Setup 6\ISCC.exe",
             r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
             r"C:\Program Files\Inno Setup 6\ISCC.exe",
         ]

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import numpy as np
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QSlider, QLabel, QFileDialog, QMessageBox, QSplitter, QGroupBox, QColorDialog
 from PySide6.QtGui import QPixmap, QImage, QPainter, QColor, QPen
@@ -7,6 +8,7 @@ from PySide6.QtCore import Qt, Signal
 
 from .image_viewer import ImageViewer
 from app.core.image_ops import carregar_imagem
+from app.utils.last_dir import get_last_dir, update_last_dir
 
 class ImageCombinerTab(QWidget):
     enviar_imagem = Signal(np.ndarray)
@@ -124,16 +126,18 @@ class ImageCombinerTab(QWidget):
         self.viewer._apply_theme(theme)
 
     def _load_image1(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Selecionar Imagem 1", "", "Images (*.png *.jpg *.jpeg)")
+        path, _ = QFileDialog.getOpenFileName(self, "Selecionar Imagem 1", get_last_dir(), "Images (*.png *.jpg *.jpeg)")
         if path:
+            update_last_dir(path)
             import os
             self.lbl_file1.setText(os.path.basename(path))
             self.img1_array = carregar_imagem(path)
             self._update_combined()
 
     def _load_image2(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Selecionar Imagem 2", "", "Images (*.png *.jpg *.jpeg)")
+        path, _ = QFileDialog.getOpenFileName(self, "Selecionar Imagem 2", get_last_dir(), "Images (*.png *.jpg *.jpeg)")
         if path:
+            update_last_dir(path)
             import os
             self.lbl_file2.setText(os.path.basename(path))
             self.img2_array = carregar_imagem(path)
@@ -203,8 +207,9 @@ class ImageCombinerTab(QWidget):
         if self.combined_img_cropped is None:
             QMessageBox.warning(self, "Aviso", "Nenhuma imagem combinada gerada.")
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Salvar Imagem", "imagem_combinada.png", "PNG (*.png)")
+        path, _ = QFileDialog.getSaveFileName(self, "Salvar Imagem", os.path.join(get_last_dir(), "imagem_combinada.png"), "PNG (*.png)")
         if path:
+            update_last_dir(path)
             if not path.lower().endswith('.png'):
                 path += '.png'
             try:

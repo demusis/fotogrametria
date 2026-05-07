@@ -13,6 +13,8 @@ from PySide6.QtWidgets import (
 from PySide6.QtGui import QIcon, QFont, QCursor
 from PySide6.QtCore import Qt, Signal
 
+from app.utils.last_dir import get_last_dir, update_last_dir
+
 
 class HelpLabel(QLabel):
     """Label com ícone de ajuda (tooltip ao passar o mouse)."""
@@ -501,19 +503,21 @@ class Sidebar(QWidget):
 
     def _selecionar_imagem(self):
         caminho, _ = QFileDialog.getOpenFileName(
-            self, "Selecionar Imagem", "",
+            self, "Selecionar Imagem", get_last_dir(),
             "Imagens (*.jpg *.jpeg *.png);;Todos (*)"
         )
         if caminho:
+            update_last_dir(caminho)
             self.lbl_nome_imagem.setText(caminho.split("/")[-1].split("\\")[-1])
             self.imagem_selecionada.emit(caminho)
 
     def _selecionar_csv(self):
         caminho, _ = QFileDialog.getOpenFileName(
-            self, "Selecionar CSV", "",
+            self, "Selecionar CSV", get_last_dir(),
             "CSV (*.csv);;Todos (*)"
         )
         if caminho:
+            update_last_dir(caminho)
             self.lbl_csv.setText(caminho.split("/")[-1].split("\\")[-1])
             self.csv_selecionado.emit(caminho)
 

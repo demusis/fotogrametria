@@ -1,12 +1,12 @@
 ; Script Inno Setup Gerado Automaticamente
 [Setup]
 AppName=Fotogrametria
-AppVersion=1.5.0
+AppVersion=1.5.2
 AppPublisher=POLITEC-MT
 DefaultDirName={autopf}\Fotogrametria
 DefaultGroupName=Fotogrametria
 OutputDir=G:\Meu Drive\POLITEC\fotogrametria\instalador
-OutputBaseFilename=Fotogrametria_Setup_1.5.0
+OutputBaseFilename=Fotogrametria_Setup_1.5.2
 SetupIconFile=G:\Meu Drive\POLITEC\fotogrametria\assets\icon.ico
 Compression=lzma2/ultra64
 SolidCompression=yes
@@ -23,3 +23,12 @@ Name: "{commondesktop}\Fotogrametria"; Filename: "{app}\Fotogrametria.exe"; Work
 
 [Run]
 Filename: "{app}\Fotogrametria.exe"; Description: "Executar Fotogrametria"; Flags: nowait postinstall skipifsilent
+
+[Code]
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+  begin
+    MsgBox('ATENÇÃO: INSTALAÇÃO CONCLUÍDA!' + #13#10 + #13#10 + 'Para que a geração de laudos em PDF funcione perfeitamente, é necessário ter o formatador de texto acadêmico (MiKTeX) instalado neste computador.' + #13#10 + #13#10 + 'Se você ainda não possui o MiKTeX, baixe e instale gratuitamente acessando: https://miktex.org/download' + #13#10 + #13#10 + 'Lembre-se de instalar mantendo as configurações padrão.', mbInformation, MB_OK);
+  end;
+end;

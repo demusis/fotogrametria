@@ -9,6 +9,9 @@ fornecendo uma interface Python para:
 """
 
 import subprocess
+import sys
+
+_NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 import json
 import numpy as np
 
@@ -45,7 +48,7 @@ class FFmpegPlayer:
             "ffprobe", "-v", "quiet", "-print_format", "json",
             "-show_format", "-show_streams", self.path
         ]
-        result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=_NO_WINDOW)
         if result.returncode != 0:
             raise RuntimeError("Erro ao ler metadata com ffprobe.")
 
@@ -96,7 +99,7 @@ class FFmpegPlayer:
                 "-show_entries", "frame=pkt_pts_time", "-of", "csv=p=0",
                 self.path,
             ]
-            res = subprocess.run(cmd_pts, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15)
+            res = subprocess.run(cmd_pts, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15, creationflags=_NO_WINDOW)
             if res.returncode == 0:
                 self.pts_list = [
                     float(x.strip())
@@ -135,7 +138,8 @@ class FFmpegPlayer:
             "-an", "-sn", "-",
         ]
         self.process = subprocess.Popen(
-            cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=10**8
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=10**8,
+            creationflags=_NO_WINDOW
         )
 
     def read_next_frame(self) -> np.ndarray | None:

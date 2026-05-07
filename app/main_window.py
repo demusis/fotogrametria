@@ -42,6 +42,7 @@ from .core.processing import (
 )
 from .utils.export import exportar_zip
 from .utils.pdf_report import gerar_pdf_academico
+from .utils.last_dir import get_last_dir, update_last_dir
 from .core.filters import histogram_percentile, clahe, retinex_msr, wiener_deblur, white_balance
 
 import cv2
@@ -1123,7 +1124,7 @@ class MainWindow(QMainWindow):
                 try:
                     import subprocess
                     cmd = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=display_aspect_ratio", "-of", "default=noprint_wrappers=1:nokey=1", self._video_path_used]
-                    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5)
+                    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
                     dar_str = res.stdout.strip()
                     if dar_str and ":" in dar_str and dar_str != "0:1":
                         num, den = map(float, dar_str.split(":"))
@@ -1292,10 +1293,11 @@ class MainWindow(QMainWindow):
         self.tabs.setCurrentWidget(self.combiner_tab)
     def _abrir_imagem_dialog(self):
         caminho, _ = QFileDialog.getOpenFileName(
-            self, "Selecionar Imagem", "",
+            self, "Selecionar Imagem", get_last_dir(),
             "Imagens (*.jpg *.jpeg *.png);;Todos (*)"
         )
         if caminho:
+            update_last_dir(caminho)
             self.sidebar.lbl_nome_imagem.setText(Path(caminho).name)
             self._carregar_imagem(caminho)
 
@@ -1709,11 +1711,13 @@ class MainWindow(QMainWindow):
             return
 
         caminho, _ = QFileDialog.getSaveFileName(
-            self, "Salvar Exportacao", "fotogrametria_resultados.zip",
+            self, "Salvar Exportacao", os.path.join(get_last_dir(), "fotogrametria_resultados.zip"),
             "ZIP (*.zip)"
         )
         if not caminho:
             return
+
+        update_last_dir(caminho)
 
         if not caminho.lower().endswith('.zip'):
             caminho += '.zip'
@@ -1762,11 +1766,13 @@ class MainWindow(QMainWindow):
             return
 
         caminho, _ = QFileDialog.getSaveFileName(
-            self, "Salvar Relatorio PDF", "Relatorio_Pericial.pdf",
+            self, "Salvar Relatorio PDF", os.path.join(get_last_dir(), "Relatorio_Pericial.pdf"),
             "PDF (*.pdf)"
         )
         if not caminho:
             return
+
+        update_last_dir(caminho)
 
         if not caminho.lower().endswith('.pdf'):
             caminho += '.pdf'
@@ -1798,7 +1804,7 @@ class MainWindow(QMainWindow):
                     hash_str = sha512.hexdigest()
                     
                     try:
-                        mi_res = subprocess.run(["mediainfo", self._video_path_used], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
+                        mi_res = subprocess.run(["mediainfo", self._video_path_used], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
                         if mi_res.returncode == 0 and mi_res.stdout.strip():
                             media_text = mi_res.stdout.strip()
                         else:
@@ -1806,7 +1812,7 @@ class MainWindow(QMainWindow):
                     except:
                         mi_res = subprocess.run([
                             "ffprobe", "-v", "quiet", "-show_format", "-show_streams", self._video_path_used
-                        ], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
+                        ], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
                         media_text = mi_res.stdout.strip()
                     
                     video_info = {
