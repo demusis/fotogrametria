@@ -192,15 +192,30 @@ class VideoPlayerTab(QWidget):
             
         try:
             self.player = FFmpegPlayer(path)
-            self.lbl_info.setText(f"Res: {self.player.width}x{self.player.height}\nFPS: {self.player.fps:.2f}\nDuração: {self.player.duration:.2f}s")
-            
+
+            if self.player.is_vfr:
+                fps_line = (
+                    f"FPS efetivo: {self.player.effective_fps:.2f} "
+                    f"(VFR — timebase nominal {self.player.fps:.2f})"
+                )
+            else:
+                fps_line = f"FPS: {self.player.fps:.2f}"
+            self.lbl_info.setText(
+                f"Res: {self.player.width}x{self.player.height}\n"
+                f"{fps_line}\n"
+                f"Duração: {self.player.duration:.2f}s"
+            )
+
             # Reset
             self.current_time_sec = 0.0
-            self.timer.setInterval(int(1000 / self.player.fps))
-            self.slider.setRange(0, self.player.total_frames)
-            
+            # Timer de playback usa fps efetivo para velocidade visual natural.
+            playback_fps = self.player.effective_fps if self.player.effective_fps > 0 else 30.0
+            self.timer.setInterval(max(1, int(1000 / playback_fps)))
+            # Slider mapeia 1-para-1 nos frames únicos (index do pts_list).
+            self.slider.setRange(0, max(0, self.player.total_frames - 1))
+
             self._seek_to(0.0)
-            
+
         except Exception as e:
             QMessageBox.critical(self, "Erro", f"Falha ao carregar FFprobe/FFmpeg:\n{e}")
 
@@ -213,7 +228,7 @@ class VideoPlayerTab(QWidget):
     def _seek_slider(self):
         if not self.player: return
         frame_idx = self.slider.value()
-        target_sec = frame_idx / self.player.fps
+        target_sec = self.player.get_time_for_frame(frame_idx)
         self._seek_to(target_sec)
 
     def _next_frame(self):
@@ -221,22 +236,26 @@ class VideoPlayerTab(QWidget):
         arr = self.player.read_next_frame()
         if arr is not None:
             self._display_frame(arr)
-            
-            # Update slider sem disparar o signal
-            current_frame_idx = int(self.current_time_sec * self.player.fps)
+
+            # Tempo e índice vêm do player: PTS real do frame retornado.
+            # Para CFR isso bate com o cálculo antigo; para VFR corrige a deriva
+            # que ocorria ao incrementar 1/fps_nominal a cada chamada.
+            self.current_time_sec = self.player.current_pts
+            current_frame_idx = self.player.current_frame_index
+
             self.slider.blockSignals(True)
             self.slider.setValue(current_frame_idx)
             self.slider.blockSignals(False)
-            
-            # Update label with ms
+
             cur_t = self.current_time_sec
             dur_t = self.player.duration
             m_c, s_c = divmod(cur_t, 60)
             m_d, s_d = divmod(dur_t, 60)
-            self.lbl_time.setText(f"{int(m_c):02d}:{int(s_c):02d}.{int((s_c-int(s_c))*1000):03d} / {int(m_d):02d}:{int(s_d):02d}.{int((s_d-int(s_d))*1000):03d} (F: {current_frame_idx})")
-            
-            # Avanca o tempo interno
-            self.current_time_sec += 1.0 / self.player.fps
+            self.lbl_time.setText(
+                f"{int(m_c):02d}:{int(s_c):02d}.{int((s_c-int(s_c))*1000):03d} / "
+                f"{int(m_d):02d}:{int(s_d):02d}.{int((s_d-int(s_d))*1000):03d} "
+                f"(F: {current_frame_idx})"
+            )
         else:
             self.is_playing = False
             self.btn_play.setText("▶️ Play")
@@ -256,31 +275,32 @@ class VideoPlayerTab(QWidget):
         if self.is_playing: self._toggle_play()
         if not self.player: return
         self._next_frame()
-        
+
     def _step_back(self):
         if self.is_playing: self._toggle_play()
         if not self.player: return
-        # A volta rigorosa de -1 qdo é complexa no ffmpeg puro (fluxos iterativos), 
-        # mas podemos buscar exatamente no tempo -2 frames:
-        if self.current_time_sec >= 2.0 / self.player.fps:
-            self._seek_to(self.current_time_sec - 2.0 / self.player.fps)
+        # Volta pelo índice de frame único (robusto para VFR): pega o PTS do
+        # frame imediatamente anterior ao exibido e faz seek por tempo.
+        cur_idx = self.player.current_frame_index
+        if cur_idx >= 1:
+            target_time = self.player.get_time_for_frame(cur_idx - 1)
+            self._seek_to(target_time)
         else:
             self._seek_to(0.0)
 
     def _mark_left(self):
         if hasattr(self, '_raw_frame') and self._raw_frame is not None:
             self.img_esq = self._raw_frame.copy()
-            frame_idx = int(self.current_time_sec * self.player.fps) - 1
-            if frame_idx < 0: frame_idx = 0
-            self.time_esq = self.player.get_time_for_frame(frame_idx)
+            # PTS real do frame exibido (mantido pelo player após read_next_frame).
+            self.time_esq = self.player.current_pts
+            frame_idx = self.player.current_frame_index
             self.lbl_mark_l.setText(f"Esq: Frm {frame_idx} (T={self.time_esq:.3f}s)")
 
     def _mark_right(self):
         if hasattr(self, '_raw_frame') and self._raw_frame is not None:
             self.img_dir = self._raw_frame.copy()
-            frame_idx = int(self.current_time_sec * self.player.fps) - 1
-            if frame_idx < 0: frame_idx = 0
-            self.time_dir = self.player.get_time_for_frame(frame_idx)
+            self.time_dir = self.player.current_pts
+            frame_idx = self.player.current_frame_index
             self.lbl_mark_r.setText(f"Dir: Frm {frame_idx} (T={self.time_dir:.3f}s)")
             
     def _generate_report(self):

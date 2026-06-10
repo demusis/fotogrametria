@@ -254,7 +254,7 @@ def gerar_pdf_academico(
                         caption_text = "Histograma, box-plot e intervalo de confiança da velocidade escalar média."
                     elif "deslocamento_estimado" in nome_fig:
                         tex.append(r"A distribuição do deslocamento espacial foi obtida através do processo iterativo de simulação. Este gráfico permite avaliar a precisão da medida de distância percorrida, consolidando a base de dados para o cálculo cinemático e a estimativa das incertezas associadas ao referencial métrico.")
-                        caption_text = "Frequência acumulada e intervalo de fonfiança para o deslocamento entre os quadros."
+                        caption_text = "Frequência acumulada e intervalo de confiança para o deslocamento entre os quadros."
                     else:
                         titulo_bonito = nome_fig.replace("1_", "").replace("2_", "").replace("3_", "").replace("4_", "").replace(".png", "").replace("_", " ").title()
                         caption_text = f"Representação referente a(o) {sanitize(titulo_bonito)}."

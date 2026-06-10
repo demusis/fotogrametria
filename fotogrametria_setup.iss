@@ -1,12 +1,12 @@
 ; Script Inno Setup Gerado Automaticamente
 [Setup]
 AppName=Fotogrametria
-AppVersion=1.5.2
+AppVersion=1.5.3
 AppPublisher=POLITEC-MT
 DefaultDirName={autopf}\Fotogrametria
 DefaultGroupName=Fotogrametria
 OutputDir=G:\Meu Drive\POLITEC\fotogrametria\instalador
-OutputBaseFilename=Fotogrametria_Setup_1.5.2
+OutputBaseFilename=Fotogrametria_Setup_1.5.3
 SetupIconFile=G:\Meu Drive\POLITEC\fotogrametria\assets\icon.ico
 Compression=lzma2/ultra64
 SolidCompression=yes
