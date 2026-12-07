@@ -5,6 +5,50 @@ Registro de alterações relevantes do aplicativo **Fotogrametria** (POLITEC-MT)
 Datas e versões anteriores a 1.5.3 foram reconstruídas a partir do histórico Git
 do repositório; entradas mais detalhadas começam em 1.5.3.
 
+## [1.5.4] — 2026-12-07
+
+### Adicionado
+
+- **Log da correção de lente no ZIP de exportação**
+  (`correcao_lente_AAAA-MM-DD.log`). Registra os coeficientes k1, k2, k3, p1 e
+  p2, a origem do ajuste (manual ou otimização automática, com o número de
+  linhas usadas e os coeficientes brutos do otimizador), o centro ótico, a
+  distância focal adotada, o recorte, as dimensões de entrada e de saída e os
+  textos sobrepostos. Os valores são capturados no momento em que a imagem é
+  enviada da aba *Correção de Lente* para a fotogrametria, e um resumo também
+  entra no log de auditoria. Quando a imagem é aberta diretamente de arquivo,
+  o log informa que nenhuma correção foi aplicada na sessão.
+
+### Corrigido
+
+- **Aba exibida após o cálculo**: o aplicativo abria *Coordenadas* em vez de
+  *Processamento* ao concluir a simulação.
+- **Texto de metodologia no log de auditoria**: afirmava que a velocidade era
+  extraída da inclinação da reta de Deming. O texto agora descreve o que o
+  código faz — deslocamento por razão cruzada em cada iteração de Monte Carlo,
+  dividido pelo intervalo de tempo perturbado; a regressão de Deming serve
+  apenas para descrever a trajetória, alinhar os pontos e extrair o perfil de
+  tons de cinza.
+- **Resumo e gráfico da regressão passaram a usar Deming**. O painel
+  *Resumo da Regressão*, o popup da reta sobre a imagem, a figura exportada e
+  a seção "Regressão Ortogonal (Deming)" do relatório PDF usavam mínimos
+  quadrados ordinários (`np.polyfit`), divergindo do processamento. O R²
+  reportado é o quadrado da correlação de Pearson (mesmo valor de antes) e o
+  AIC passou a ser calculado sobre os resíduos ortogonais.
+- **Manual (`assets/ajuda.md`) atualizado**: abas Vídeo, Mesclar Imagens e
+  Correção de Lente, filtros forenses, teste de Shapiro-Wilk, conteúdo atual
+  da exportação e requisitos (FFmpeg, MiKTeX).
+
+### Implicação para revisão de laudos
+
+A velocidade, o deslocamento e seus intervalos de confiança **não mudam**: o
+cálculo por razão cruzada não foi alterado. Mudam a equação da reta e o AIC
+exibidos no resumo da regressão e no relatório PDF, que em versões anteriores
+correspondiam a um ajuste por mínimos quadrados ordinários apresentado sob o
+título de Deming.
+
+---
+
 ## [1.5.3] — 2026-06-10
 
 ### Corrigido

@@ -38,9 +38,10 @@ from .widgets.comparative_analysis_tab import ImageCombinerTab
 from .widgets.video_player_tab import VideoPlayerTab
 from .core.image_ops import carregar_imagem, cor_pixel_hex, cinza_pixel
 from .core.processing import (
-    processar, regressao_deming, teste_mardia, ResultadoProcessamento, MardiaResult,
+    processar, regressao_deming, resumo_regressao_deming, teste_mardia,
+    ResultadoProcessamento, MardiaResult,
 )
-from .utils.export import exportar_zip
+from .utils.export import exportar_zip, formatar_log_lente
 from .utils.pdf_report import gerar_pdf_academico
 from .utils.last_dir import get_last_dir, update_last_dir
 from .core.filters import histogram_percentile, clahe, retinex_msr, wiener_deblur, white_balance
@@ -133,19 +134,19 @@ def criar_figura_regressao(
                        s=60, alpha=0.7, edgecolors="white", linewidth=0.5,
                        label=letras[grupo_idx - 1], zorder=5)
 
-    # Regressão OLS
+    # Regressão ortogonal (Deming) — a mesma usada no processamento
     all_x = np.array([p["x"] for p in pontos], dtype=float)
     all_y = np.array([p["y"] for p in pontos], dtype=float)
 
-    if len(all_x) >= 2:
-        coeffs = np.polyfit(all_x, all_y, 1)
-        b1, b0 = coeffs[0], coeffs[1]
+    reg = resumo_regressao_deming(all_x, all_y)
+    if reg is not None:
+        b0, b1 = reg["b0"], reg["b1"]
 
         x_line = np.linspace(0, w, 500)
         y_line = b0 + b1 * x_line
         mask = (y_line >= 0) & (y_line <= h)
         ax.plot(x_line[mask], y_line[mask], color=PALETA[4], linewidth=2,
-                linestyle="--", alpha=0.9, label="Regressao", zorder=4)
+                linestyle="--", alpha=0.9, label="Regressão de Deming", zorder=4)
 
     ax.set_xlim(0, w)
     ax.set_ylim(h, 0)
@@ -359,6 +360,7 @@ class MainWindow(QMainWindow):
         self._filter_worker: FilterWorker | None = None
         self._video_path_used: str | None = None
         self._regression_metrics: dict | None = None
+        self._lens_params: dict | None = None
         self.filter_chain: list[dict] = []
 
         self._init_ui()
@@ -1266,6 +1268,21 @@ class MainWindow(QMainWindow):
         self._pontos.clear()
         self._atualizar_info()
         h, w = self._img_array.shape[:2]
+
+        # Registra os parâmetros da correção de lente aplicados a esta imagem
+        # (vão para o log de auditoria e para o ZIP de exportação).
+        self._lens_params = self.lens_correction_tab.get_parametros_correcao()
+        self._lens_params["registrado_em"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        lp = self._lens_params
+        self._log_audit(
+            f"Imagem recebida da Correção de Lente ({w}x{h}). "
+            f"Distorção corrigida: {'sim' if lp['distorcao_aplicada'] else 'não'}; "
+            f"k1={lp['k1']:.3f}, k2={lp['k2']:.3f}, k3={lp['k3']:.3f}, "
+            f"p1={lp['p1']:.3f}, p2={lp['p2']:.3f}; "
+            f"centro ótico=({lp['centro_x']:.1f}, {lp['centro_y']:.1f}); "
+            f"recorte T/B/E/D={lp['crop_topo_pct']}/{lp['crop_base_pct']}/"
+            f"{lp['crop_esq_pct']}/{lp['crop_dir_pct']}%."
+        )
         self.statusBar().showMessage(f"Imagem recebida da Correção: {w} × {h}")
         self.tabs.setCurrentWidget(self._tab_coords)
 
@@ -1305,6 +1322,8 @@ class MainWindow(QMainWindow):
         try:
             self._img_array = carregar_imagem(caminho)
             self._img_path = caminho
+            # Imagem aberta de arquivo: não passou pela aba Correção de Lente.
+            self._lens_params = None
             self.image_viewer.carregar_imagem(self._img_array)
             self._pontos.clear()
             self._atualizar_info()
@@ -1437,26 +1456,30 @@ class MainWindow(QMainWindow):
         xs = np.array([p["x"] for p in self._pontos], dtype=float)
         ys = np.array([p["y"] for p in self._pontos], dtype=float)
 
-        # Regressão OLS para resumo rápido
-        coeffs = np.polyfit(xs, ys, 1)
-        b1, b0 = coeffs[0], coeffs[1]
-        ss_res = np.sum((ys - (b0 + b1 * xs))**2)
-        ss_tot = np.sum((ys - np.mean(ys))**2)
-        r2 = 1 - ss_res / ss_tot if ss_tot > 0 else 0
+        # Regressão ortogonal (Deming) — a mesma usada no processamento
+        reg = resumo_regressao_deming(xs, ys)
+        if reg is None:
+            self._regression_metrics = None
+            linhas = [
+                "Regressão ortogonal (Deming, δ = 1)",
+                "Não foi possível ajustar a reta (trajetória vertical",
+                "ou pontos sem covariância).",
+            ]
+        else:
+            b0, b1, r2, aic = reg["b0"], reg["b1"], reg["r2"], reg["aic"]
+            self._regression_metrics = {
+                "equacao": f"y = {b0:.5f} + ({b1:.5f})x",
+                "r2": f"{r2:.5f}",
+                "aic": f"{aic:.5f}"
+            }
+            linhas = [
+                "Regressão ortogonal (Deming, δ = 1)",
+                f"Equação: y = {b0:.5f} + ({b1:.5f})x",
+                f"R² = {r2:.5f}",
+                f"AIC = {aic:.5f} (resíduos ortogonais)",
+            ]
 
-        n = len(xs)
-        aic = n * np.log(ss_res / n) + 4 if n > 0 and ss_res > 0 else float('inf')
-
-        self._regression_metrics = {
-            "equacao": f"y = {b0:.5f} + ({b1:.5f})x",
-            "r2": f"{r2:.5f}",
-            "aic": f"{aic:.5f}"
-        }
-
-        linhas = [
-            f"Equação: y = {b0:.5f} + ({b1:.5f})x",
-            f"R² = {r2:.5f}",
-            f"AIC = {aic:.5f}",
+        linhas += [
             "",
             "Teste de Mardia (por grupo):",
         ]
@@ -1566,11 +1589,11 @@ class MainWindow(QMainWindow):
             return
 
         self._log_audit(f"Iniciando cálculo de velocidade com {len(self._pontos)} pontos ou via CSV.")
-        self._log_audit("Iniciada Simulação de Monte Carlo acoplada à Regressão Ortogonal de Deming.")
-        self._log_audit("Metodologia Estatística: O intervalo de tempo entre quadros sofre perturbação estocástica (distribuição Normal iterada a partir do Erro Médio Temporal fornecido). Em cada iteração, as coordenadas projetadas são ajustadas para extração da velocidade instantânea baseada na inclinação da reta (Regressão de Deming). O conjunto empírico de velocidades extraídas delimita o intervalo de confiança reportado nos resultados.")
-        
         pontos_x, pontos_y = result
         params = self.sidebar.get_parametros()
+
+        self._log_audit(f"Iniciada Simulação de Monte Carlo com {params['repeticoes']} repetições; deslocamento calculado por Razão Cruzada.")
+        self._log_audit("Metodologia Estatística: Para cada grupo de marcações (A, B, C, D) estimam-se o vetor de médias e a matriz de covariância das coordenadas, dos quais são sorteadas configurações de uma distribuição Normal bivariada. Em cada iteração, o deslocamento do veículo é obtido pela Razão Cruzada (invariante projetivo) dos quatro pontos simulados, escalada pela distância de referência (entre-eixos), e dividido pelo intervalo de tempo entre os quadros, este perturbado estocasticamente (distribuição Normal parametrizada pelo Erro Médio Temporal e seu desvio padrão). O conjunto empírico de velocidades delimita o intervalo de confiança reportado nos resultados. A Regressão Ortogonal de Deming descreve a trajetória e é usada para alinhar (rotacionar) os pontos e extrair o perfil de tons de cinza; ela não entra no cálculo da velocidade.")
 
         # Progress dialog
         progress = QProgressDialog("Processando simulações Monte Carlo...", "Cancelar", 0, 100, self)
@@ -1620,7 +1643,7 @@ class MainWindow(QMainWindow):
 
         nc = self.sidebar.get_parametros()["nivel_confianca"]
         self.results_panel.exibir_resultados(resultado, nc)
-        self.tabs.setCurrentIndex(1)  # Ir para aba de resultados
+        self.tabs.setCurrentWidget(self.results_panel)  # Ir para aba de resultados
         self.statusBar().showMessage(
             f"Processamento concluído — Velocidade média: {resultado.vel_media:.1f} km/h"
         )
@@ -1753,6 +1776,7 @@ class MainWindow(QMainWindow):
                 texto_regressao=texto_regressao,
                 resultados_mardia=resultados_mardia,
                 audit_log=self._audit_log if self._audit_log else None,
+                log_lente=formatar_log_lente(self._lens_params),
             )
 
             QMessageBox.information(self, "Exportacao", f"Dados exportados com sucesso!\n{caminho}")

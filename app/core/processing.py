@@ -51,6 +51,41 @@ def regressao_deming(x: np.ndarray, y: np.ndarray, ratio: float = 1.0) -> tuple[
     return float(b0), float(b1)
 
 
+def resumo_regressao_deming(x: np.ndarray, y: np.ndarray) -> dict | None:
+    """Ajusta a regressão ortogonal (Deming, δ=1) e calcula métricas de ajuste.
+
+    Retorna dict com:
+      b0, b1 : intercepto e inclinação
+      r2     : quadrado da correlação de Pearson (simétrico em x e y)
+      aic    : n·ln(SQR_ort/n) + 2k, com k=2 e SQR_ort a soma dos quadrados
+               das distâncias ortogonais dos pontos à reta
+
+    Retorna None quando a reta não pode ser ajustada (menos de 2 pontos,
+    covariância nula ou trajetória vertical).
+    """
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    n = len(x)
+    if n < 2:
+        return None
+
+    with np.errstate(divide="ignore", invalid="ignore"):
+        b0, b1 = regressao_deming(x, y)
+    if not (np.isfinite(b0) and np.isfinite(b1)):
+        return None
+
+    sxx = float(np.sum((x - np.mean(x)) ** 2))
+    syy = float(np.sum((y - np.mean(y)) ** 2))
+    sxy = float(np.sum((x - np.mean(x)) * (y - np.mean(y))))
+    r2 = (sxy ** 2) / (sxx * syy) if sxx > 0 and syy > 0 else 0.0
+
+    # Resíduos ortogonais (distância ponto-reta)
+    ss_ort = float(np.sum((y - b0 - b1 * x) ** 2) / (1.0 + b1 ** 2))
+    aic = n * np.log(ss_ort / n) + 4 if ss_ort > 0 else float("-inf")
+
+    return {"b0": b0, "b1": b1, "r2": float(r2), "aic": float(aic)}
+
+
 # ---------------------------------------------------------------------------
 # Teste de Mardia para normalidade multivariada
 # ---------------------------------------------------------------------------

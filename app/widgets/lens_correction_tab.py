@@ -28,7 +28,8 @@ class LensCorrectionTab(QWidget):
         self.custom_cx = None
         self.custom_cy = None
         self._center_select_mode = False
-        
+        self._ultima_otimizacao = None  # dados da última otimização automática
+
         # text configs
         self.txt_e_cfg = {"text": "", "size": 18, "pos": 0, "color": (255, 255, 255), "bg": (0, 0, 0)}
         self.txt_d_cfg = {"text": "", "size": 18, "pos": 0, "color": (255, 255, 255), "bg": (0, 0, 0)}
@@ -230,6 +231,7 @@ class LensCorrectionTab(QWidget):
         if path:
             update_last_dir(path)
             self.img_array = carregar_imagem(path)
+            self._ultima_otimizacao = None
             self._reset_sliders()
             self._reset_center()
             self._clear_lines()
@@ -238,6 +240,7 @@ class LensCorrectionTab(QWidget):
     def receber_imagem(self, img_array: np.ndarray):
         """Recebe o numpy array de outra aba (e.g. aba Mesclar)."""
         self.img_array = img_array
+        self._ultima_otimizacao = None
         self._reset_sliders()
         self._reset_center()
         self._clear_lines()
@@ -399,6 +402,9 @@ class LensCorrectionTab(QWidget):
         
         QMessageBox.information(self, "Otimização", "Otimizando parâmetros. Aguarde um instante...")
         
+        n_linhas = len(self.polylines)
+        n_pontos = sum(len(p) for p in self.polylines)
+
         opt_k, success = optimize_lens_distortion(self.polylines, cx, cy, norm, (self.k1, self.k2, self.p1, self.p2, self.k3))
         if success:
             QMessageBox.information(self, "Sucesso", "Otimização concluída.")
@@ -407,6 +413,16 @@ class LensCorrectionTab(QWidget):
             self.sl_p1.setValue(int(opt_k[2]*1000))
             self.sl_p2.setValue(int(opt_k[3]*1000))
             self.sl_k3.setValue(int(opt_k[4]*1000))
+            # Guarda o resultado para o log de correção de lente (exportação).
+            self._ultima_otimizacao = {
+                "n_linhas": n_linhas,
+                "n_pontos": n_pontos,
+                "k_bruto": [float(v) for v in opt_k],
+                "k_aplicado": (self.k1, self.k2, self.p1, self.p2, self.k3),
+                "centro_x": float(cx),
+                "centro_y": float(cy),
+                "norm": float(norm),
+            }
             self.polylines.clear()
             self._apply_correction()
         else:
@@ -445,6 +461,54 @@ class LensCorrectionTab(QWidget):
             self.enviar_imagem.emit(final_img)
         else:
             QMessageBox.warning(self, "Aviso", "Corrija ou carregue uma imagem primeiro antes de enviar.")
+
+    def get_parametros_correcao(self) -> dict:
+        """Retorna os parâmetros que produziram a imagem corrigida atual.
+
+        Usado para o log de auditoria e para o log de correção de lente
+        incluído no ZIP de exportação.
+        """
+        h, w = self.img_array.shape[:2]
+        sh, sw = self.undistorted_img.shape[:2]
+        centro_custom = self.custom_cx is not None
+
+        # Mesma condição de _apply_correction: só há remapeamento quando
+        # algum coeficiente radial é diferente de zero.
+        aplicada = not (self.k1 == 0 and self.k2 == 0 and self.k3 == 0)
+
+        coefs = (self.k1, self.k2, self.p1, self.p2, self.k3)
+        ot = self._ultima_otimizacao
+        if ot and ot["k_aplicado"] == coefs:
+            origem = "otimização automática"
+        elif ot:
+            origem = "ajuste manual (alterado após otimização automática)"
+        else:
+            origem = "ajuste manual"
+
+        return {
+            "distorcao_aplicada": aplicada,
+            "tangencial_ignorada": (not aplicada) and (self.p1 != 0 or self.p2 != 0),
+            "k1": self.k1, "k2": self.k2, "k3": self.k3,
+            "p1": self.p1, "p2": self.p2,
+            "origem_ajuste": origem,
+            "otimizacao": dict(ot) if ot else None,
+            "largura_entrada": w, "altura_entrada": h,
+            "centro_x": float(self.custom_cx) if centro_custom else w / 2.0,
+            "centro_y": float(self.custom_cy) if centro_custom else h / 2.0,
+            "centro_origem": "definido pelo operador" if centro_custom else "padrão (centro da imagem)",
+            "focal_px": float(max(w, h)),
+            "crop_topo_pct": self.sl_crop_t.value(),
+            "crop_base_pct": self.sl_crop_b.value(),
+            "crop_esq_pct": self.sl_crop_l.value(),
+            "crop_dir_pct": self.sl_crop_r.value(),
+            "crop_topo_px": int((self.sl_crop_t.value() / 100.0) * h),
+            "crop_base_px": int((self.sl_crop_b.value() / 100.0) * h),
+            "crop_esq_px": int((self.sl_crop_l.value() / 100.0) * w),
+            "crop_dir_px": int((self.sl_crop_r.value() / 100.0) * w),
+            "largura_saida": sw, "altura_saida": sh,
+            "texto_esq": {k: self.txt_e_cfg[k] for k in ("text", "size", "pos")},
+            "texto_dir": {k: self.txt_d_cfg[k] for k in ("text", "size", "pos")},
+        }
 
     def _compose_final_image(self) -> np.ndarray:
         """Compõe a imagem final: imagem corrigida + textos por cima."""

@@ -8,6 +8,22 @@ Este aplicativo estima a **velocidade de um veículo em movimento linear** a par
 
 ## 2. Fluxo de Trabalho
 
+### 2.0 Preparação da Imagem a partir de um Vídeo
+
+Quando o ponto de partida é um vídeo, a imagem de análise é preparada em três abas, percorridas nesta ordem:
+
+1. **Vídeo** — carrega o arquivo (via FFmpeg/FFprobe), permite navegar quadro a quadro (setas ← → e barra de espaço) e guardar dois quadros com **"Salvar p/ Esq."** e **"Salvar p/ Dir."**. O tempo registrado para cada quadro é o **PTS real** (*Presentation Timestamp*) do quadro exibido, o que mantém a medida correta também em vídeos de taxa variável (VFR). O campo de identificação do veículo e o botão **"Hash e informações (pasta)"** (relatório PDF com SHA-512 e metadados de todos os arquivos de uma pasta) também ficam nesta aba.
+2. **Mesclar Imagens** — combina os dois quadros em uma única imagem, com a parte esquerda vinda de um quadro e a direita do outro. A posição da divisão, a espessura e a cor da linha divisória são ajustáveis. As duas imagens precisam ter as mesmas dimensões.
+3. **Correção de Lente** — corrige a distorção da lente pelo modelo de Brown-Conrady (coeficientes radiais k1, k2, k3 e tangenciais p1, p2), por ajuste manual ou por **otimização automática**: marcam-se, sobre a imagem, linhas que deveriam ser retas na cena e o aplicativo propõe os coeficientes. Também é possível definir o centro ótico, recortar as bordas e sobrepor textos (por padrão, os tempos dos dois quadros). A imagem é remapeada apenas quando algum coeficiente radial (k1, k2 ou k3) é diferente de zero.
+
+Ao enviar o par de quadros da aba Vídeo, os tempos inicial e final são preenchidos automaticamente na barra lateral. Ao enviar a imagem da aba Correção de Lente para a fotogrametria, os parâmetros da correção são registrados no log de auditoria e no arquivo de exportação (seção 5).
+
+Também é possível abrir diretamente uma imagem já preparada (`Arquivo → Abrir Imagem`).
+
+### 2.0.1 Filtros Forenses
+
+O menu **Filtros Forenses** atua sobre a aba **Coordenadas** ou **Vídeo**: Histograma (percentil), CLAHE, Retinex Multi-Escala, Balanço de Branco (Mundo Cinza), Deconvolução de Wiener, Reescalonamento (Lanczos) e Correção de Razão de Aspecto. Na aba Coordenadas o filtro altera a imagem e pode ser desfeito (`Ctrl+Z`, até 5 níveis); na aba Vídeo os filtros formam uma cadeia aplicada a todos os quadros, que pode ser ligada, desligada ou removida no **Gerenciador de Filtros**. Toda aplicação de filtro é registrada no log de auditoria.
+
 ### 2.1 Entrada de Dados
 
 O usuário fornece:
@@ -27,15 +43,18 @@ O usuário fornece:
 
 - Os pontos **não são exibidos visualmente sobre a imagem** durante a marcação. Essa decisão de projeto é intencional: a exibição dos pontos já marcados criaria um **viés de confirmação**, levando o operador a ajustar inconscientemente as marcações subsequentes em relação às anteriores.
 - A tabela lateral registra todos os pontos marcados com suas coordenadas e cores.
+- O painel **Resumo da Regressão** e o botão de visualização da reta sobre a imagem usam a mesma **regressão ortogonal (Deming)** do processamento. São exibidos a equação, o R² (quadrado da correlação de Pearson) e o AIC calculado sobre os resíduos ortogonais.
 
 ### 2.3 Processamento
 
 Ao clicar em **"Calcular"**, o aplicativo executa:
 
-1. Regressão ortogonal (Deming) sobre as repetições simuladas.
-2. Simulações de Monte Carlo para estimar a incerteza.
-3. Cálculo de distância por razão cruzada.
-4. Estimativa de velocidade com intervalos de confiança.
+1. Simulações de Monte Carlo: sorteio de configurações dos pontos A, B, C e D.
+2. Cálculo do deslocamento de cada configuração por razão cruzada.
+3. Estimativa de velocidade (deslocamento / intervalo de tempo) com intervalos de confiança.
+4. Regressão ortogonal (Deming) para descrever a trajetória, alinhar os pontos nos gráficos e extrair o perfil de tons de cinza.
+
+A velocidade é obtida **exclusivamente pela razão cruzada**; a regressão de Deming não entra nesse cálculo.
 
 ---
 
@@ -96,10 +115,16 @@ b₂,p = (1/n) · Σᵢ [(xᵢ − x̄)ᵀ S⁻¹ (xᵢ − x̄)]²
 
 Estatística de teste: `κ₂ = (b₂,p − p(p+2)) / √(8p(p+2)/n)`, que segue uma distribuição normal padrão sob H₀.
 
+Para amostras pequenas (n < 20), a estatística de assimetria recebe a correção de pequena amostra de Mardia (1974).
+
+#### 3.2.3 Shapiro-Wilk Univariado
+
+Como o teste de Mardia tem baixa potência com poucas marcações, aplica-se também o teste de **Shapiro-Wilk** separadamente às coordenadas x e y de cada grupo.
+
 **Interpretação**:
 
-- **p > 0.05** em ambos os testes → Não há evidência contra a normalidade bivariada (✓ Normal).
-- **p ≤ 0.05** em qualquer teste → Evidência contra a normalidade (✗ Não normal).
+- **p > 0.05** nos quatro testes (assimetria, curtose, Shapiro-Wilk em x e em y) → Não há evidência contra a normalidade bivariada (✓ Normal).
+- **p ≤ 0.05** em qualquer um deles → Evidência contra a normalidade (✗ Não normal).
 
 ### 3.3 Simulação de Monte Carlo
 
@@ -222,14 +247,20 @@ O botão **"Exportar"** gera um arquivo ZIP contendo:
 - Imagem da reta de regressão sobreposta à foto original
 - Dados dos pontos marcados (CSV)
 - Parâmetros utilizados (CSV)
-- Resultados da regressão e teste de Mardia (CSV)
-- Imagem original
+- Resumo da regressão (TXT) e resultados do teste de Mardia (CSV)
+- Log de auditoria (`audit_AAAA-MM-DD.log`), com data e hora de cada ação
+- Log da correção de lente (`correcao_lente_AAAA-MM-DD.log`), com os coeficientes k1, k2, k3, p1 e p2, a origem do ajuste (manual ou otimização automática), o centro ótico, o recorte, as dimensões de entrada e de saída e os textos sobrepostos. Se a imagem foi aberta diretamente de arquivo, o log informa que nenhuma correção foi aplicada na sessão
+- Imagem analisada
+
+O botão de **relatório PDF** gera um laudo estruturado com os mesmos elementos, incluindo o hash SHA-512 e os metadados do vídeo de origem. Requer uma distribuição LaTeX (MiKTeX) instalada.
 
 ---
 
 ## 6. Requisitos Técnicos
 
 - **Sistema Operacional**: Windows 10/11
+- **Vídeo**: FFmpeg e FFprobe acessíveis no PATH (MP4, AVI, MKV, MOV)
+- **Relatório PDF**: MiKTeX (pdflatex)
 - **Formatos de imagem**: JPG, JPEG, PNG
 - **Mínimo de marcações**: 8 pontos (2 ciclos A-B-C-D)
 - **Recomendado**: ≥ 28 pontos (7 ciclos) para testes estatísticos confiáveis
@@ -240,9 +271,11 @@ O botão **"Exportar"** gera um arquivo ZIP contendo:
 
 - Deming, W. E. (1943). *Statistical Adjustment of Data*. Wiley.
 - Mardia, K. V. (1970). Measures of multivariate skewness and kurtosis with applications. *Biometrika*, 57(3), 519-530.
+- Mardia, K. V. (1974). Applications of some measures of multivariate skewness and kurtosis in testing normality and robustness studies. *Sankhyā B*, 36(2), 115-128.
+- Shapiro, S. S., & Wilk, M. B. (1965). An analysis of variance test for normality (complete samples). *Biometrika*, 52(3/4), 591-611.
 - Hartley, R., & Zisserman, A. (2003). *Multiple View Geometry in Computer Vision*. Cambridge University Press.
 - Robert, C. P., & Casella, G. (2004). *Monte Carlo Statistical Methods*. Springer.
 
 ---
 
-*Versão 1.0*
+*Manual referente à versão 1.5.4 do aplicativo*
